@@ -32,6 +32,7 @@ import "sui/rpc/v2beta/checkpoint.proto";
 //    subscription's frames for checkpoints the old one delivered in full
 //    (through its last `part` with `is_last` set). If the old subscription
 //    was partway through a checkpoint (its last `part` did not have
+//    `is_last` set), either discard that incomplete checkpoint and read it
 //    again from part 0 on the new subscription, or finish it with
 //    `GetCheckpointParts`, passing the last `resume_token` received and then
 //    the last one each call returns until a part has `is_last` set, and skip
