@@ -158,8 +158,8 @@ never returns data older than data the client has already seen.
   endpoint that routes any request to one of them gives no monotonic-read
   guarantee.
 - After every answer, raise the floor to the maximum of the floor and
-  `x-sui-checkpoint-height`, including on `NOT_FOUND`. This works as generic
-  middleware.
+  `x-sui-checkpoint-height`, including on `NOT_FOUND`. An answer without the
+  header leaves the floor as it is. This works as generic middleware.
 - A floor belongs to one endpoint, backed by one fleet with one retention
   policy. Reset it when the endpoint or the fleet changes, for example on
   failover.
@@ -224,8 +224,11 @@ never returns data older than data the client has already seen.
   without `at_checkpoint`, `GetDatatype`, `GetFunction`,
   `SimulateTransaction` and `VerifySignature`) are stamped with the highest
   checkpoint whose transactions may have started executing on the node, read
-  after the data. Display is rendered as of the stamped checkpoint, or at the
-  newest versions when the answer reads live state.
+  after the data. A fullnode that runs as a consensus observer executes
+  transactions before any checkpoint holds them, so no checkpoint bounds its
+  live state, and those answers carry no `x-sui-checkpoint-height`. Display is
+  rendered as of the stamped checkpoint, or at the newest versions when the
+  answer reads live state.
 - kv-rpc stamps the height it served each request at. With
   `enable-object-at-checkpoint` on, every read of a request that sends
   `x-sui-min-checkpoint` is bounded by it. With it off, latest and
