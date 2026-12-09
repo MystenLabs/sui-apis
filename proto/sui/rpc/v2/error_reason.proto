@@ -317,8 +317,6 @@ enum ErrorReason {
   //   - "restore_backfill" (fullnode): it is backfilling history restored from
   //     a snapshot.
   //   - "history_catching_up" (fullnode): its indexes trail its live state.
-  //     Requests carrying `x-sui-min-checkpoint` get it from every method
-  //     that reads ledger history while the history indexes catch up.
   //   - "checkpoint_unavailable" (fullnode): the requested checkpoint lies
   //     within the server's retained checkpoint range for state reads, but
   //     this replica cannot serve it yet, for example while refilling after a
