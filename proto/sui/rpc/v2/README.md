@@ -226,9 +226,10 @@ never returns data older than data the client has already seen.
   checkpoint whose transactions may have started executing on the node, read
   after the data. A fullnode that runs as a consensus observer executes
   transactions before any checkpoint holds them, so no checkpoint bounds its
-  live state, and those answers carry no `x-sui-checkpoint-height`. Display is
-  rendered as of the stamped checkpoint, or at the newest versions when the
-  answer reads live state.
+  live state, and those answers carry no `x-sui-checkpoint-height`. Live-state
+  reads from such a fullnode are not monotonic: a later read on another replica
+  can return older data. Display is rendered as of the stamped checkpoint, or
+  at the newest versions when the answer reads live state.
 - kv-rpc stamps the height it served each request at. With
   `enable-object-at-checkpoint` on, every read of a request that sends
   `x-sui-min-checkpoint` is bounded by it. With it off, latest and
