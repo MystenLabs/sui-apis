@@ -225,9 +225,14 @@ never returns data older than data the client has already seen.
   `GetDatatype`, `GetFunction`,
   `SimulateTransaction` and `VerifySignature`) are stamped with the highest
   checkpoint whose transactions may have started executing on the node, read
-  after the data. A fullnode that runs as a consensus observer executes
-  transactions before any checkpoint certifies them, so no checkpoint bounds
-  its live state: it refuses those reads with `UNIMPLEMENTED` /
+  after the data. When that checkpoint is the last of epoch E, live state can
+  already be in epoch E + 1, so the answer is stamped with the next checkpoint,
+  the first of epoch E + 1, with `x-sui-epoch` E + 1 and the timestamps of the
+  last checkpoint of E: a request for epoch E + 1's protocol version with that
+  floor waits until the node starts epoch E + 1. A fullnode that runs as a
+  consensus observer executes transactions before any checkpoint certifies
+  them, so no checkpoint bounds its live state: it refuses those reads with
+  `UNIMPLEMENTED` /
   `NOT_SERVED_HERE` (`uncertified_live_state`), and answers them without
   `x-sui-checkpoint-height` to a request that sends
   `x-sui-finality-level: executed`. Those answers are not monotonic: a later
