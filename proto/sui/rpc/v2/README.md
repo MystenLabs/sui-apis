@@ -201,9 +201,9 @@ never returns data older than data the client has already seen.
   or transaction above it is `NOT_FOUND`, and so is an object version written
   above it. Listings (`ListCheckpoints`, `ListTransactions`, `ListEvents`,
   `ListObjectVersions`, `ListPackageVersions`) fix their height when the stream
-  opens and end there. `StateService` reads are stamped with the checkpoint of
-  the index snapshot they read, or as reads of live state on a node that keeps
-  no snapshots. Reads of live state (latest and `max_version`
+  opens and end there. `StateService` listings and balances are stamped with
+  the checkpoint of the index snapshot they read, or, on a node that keeps no
+  snapshots, like reads of live state. Reads of live state (latest and `max_version`
   object reads, `NameService`, `GetCoinInfo`, the current epoch and protocol
   config, packages loaded at their latest version, `SimulateTransaction` and
   `VerifySignature`) are stamped with the highest checkpoint whose transactions
