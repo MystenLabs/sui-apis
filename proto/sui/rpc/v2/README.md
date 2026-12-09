@@ -220,8 +220,9 @@ never returns data older than data the client has already seen.
   node that keeps no snapshots, like reads of live state. Reads of live state
   (latest object reads and `max_version` object reads without `at_checkpoint`,
   `NameService`, `GetCoinInfo`, the current epoch and protocol config, a
-  protocol config by version once a later epoch has started, `GetPackage`
-  without `at_checkpoint`, `GetDatatype`, `GetFunction`,
+  protocol config by version when the node cannot tell the version in force in
+  the stamped checkpoint's epoch, `GetPackage` without `at_checkpoint`,
+  `GetDatatype`, `GetFunction`,
   `SimulateTransaction` and `VerifySignature`) are stamped with the highest
   checkpoint whose transactions may have started executing on the node, read
   after the data. A fullnode that runs as a consensus observer executes
