@@ -132,8 +132,8 @@ following HTTP headers in responses where possible:
 - `x-sui-epoch`: The epoch of the checkpoint in `x-sui-checkpoint-height`.
 - `x-sui-timestamp-ms`: The timestamp of the checkpoint in
   `x-sui-checkpoint-height`, represented as number of milliseconds from the
-  Unix epoch, except on an answer that read live state at an epoch's last
-  checkpoint (see [Monotonic reads](#monotonic-reads)).
+  Unix epoch, except on an answer stamped with the first checkpoint of an
+  epoch (see [Monotonic reads](#monotonic-reads)).
 - `x-sui-timestamp`: The same timestamp, encoded in the
   [RFC 3339](https://www.ietf.org/rfc/rfc3339.txt) format.
 
@@ -159,7 +159,7 @@ number.
   that checkpoint, even one below the floor. `OK` and `NOT_FOUND` are answers,
   and so is `RESOURCE_EXHAUSTED` from `NameService` (an expired name).
   `x-sui-epoch` is the epoch of checkpoint H, and the timestamps are those of
-  checkpoint H, except on an answer that read live state at the end of an
+  checkpoint H, except on an answer stamped with the first checkpoint of an
   epoch (see "What each server stamps"). Other responses are not answers: don't
   raise the floor from them, and don't treat data in their error details (such
   as the balances in `SimulateTransaction`'s `INSUFFICIENT_GAS_BALANCE`) as
@@ -229,10 +229,10 @@ number.
 - A request can be refused at a floor for a while by another method than the
   one the floor came from, and on a fullnode by the same method. Each server
   answers each method at the height of the data that method reads: on a
-  fullnode, point reads of checkpoints, transactions and objects run ahead of
-  the history indexes that listings read, and answers stamped from live state
-  run ahead of both, while `GetEpoch` and `GetPackage` wait for the history
-  indexes; on kv-rpc, each method waits for the pipelines it reads,
+  fullnode, unary answers are stamped with the highest checkpoint the node has
+  started executing, which runs ahead of the executed checkpoint that point
+  reads wait for and of the indexes that listings, `GetEpoch` and `GetPackage`
+  wait for; on kv-rpc, each method waits for the pipelines it reads,
   which can trail each other by several checkpoints. For example, a floor of 25
   from `GetObject` followed by `ListEvents` while the events are indexed only
   to 20 gets `UNAVAILABLE` / `ABOVE_LATEST_AVAILABLE`: kv-rpc waits first, and
@@ -257,66 +257,49 @@ number.
 
 ### What each server stamps
 - Fullnode:
-  - Point reads of checkpoints and transactions, and exact-version object
-    reads, are stamped with the height the request was admitted at: a
-    checkpoint or transaction above it is `NOT_FOUND`, and so is an object
-    version written above it.
+  - Every unary or batch answer is stamped with the highest checkpoint whose
+    transactions may have started executing on the node, read after the
+    answer is assembled. The answer holds nothing above that checkpoint, but
+    it can hold less than the checkpoint: for example, the latest
+    `GetCheckpoint` returns the newest checkpoint the node has finished
+    executing, which can be below the stamp. A checkpoint, transaction or
+    object version the node has not finished executing is `NOT_FOUND`; a read
+    at a floor raised to the stamp waits for it.
   - Listing streams (`ListCheckpoints`, `ListTransactions`, `ListEvents`,
-    `ListObjectVersions`) fix their height when the stream opens and end
-    there. `ListPackageVersions` pages are each admitted on their own and hold
-    nothing above their stamp. A request that sets `package_id` and none of
-    `options`, `start_version`, `end_version`, `start_checkpoint` and
-    `end_checkpoint` pages by page token, as on servers that predate cursor
-    paging, and reads live state.
-  - `StateService` listings and balances are stamped with the later of the
-    admitted height and the checkpoint of the index snapshot they read, or, on
-    a node that keeps no snapshots, like reads of live state.
-  - Reads of live state are stamped with the highest checkpoint whose
-    transactions may have started executing on the node, read after the data.
-    They are latest object reads and `max_version` object reads without
-    `at_checkpoint` (a `BatchGetObjects` request with any such item),
-    `NameService`, `GetCoinInfo`, the current epoch and protocol config, a
-    protocol config by version when the node cannot tell the version in force
-    at the height the request was admitted at, `GetPackage` without
-    `at_checkpoint`, `GetDatatype`, `GetFunction`, `SimulateTransaction`,
-    `VerifySignature` when it checks address aliases or a signature that can
-    contain zkLogin, and every unary or batch answer that renders Display. A
-    plain signature check reads no state and is stamped with the height its
-    request was admitted at.
-  - When that checkpoint is the last of epoch E, live state can already be in
-    epoch E + 1, so the answer is stamped with the next checkpoint, the first
-    of epoch E + 1, with `x-sui-epoch` E + 1 and the timestamps of the last
-    checkpoint of E. A client that raises its floor to that stamp has every
+    `ListObjectVersions`, `ListObjects`) are stamped with the highest
+    checkpoint their indexes had committed when the stream was set up, or the
+    floor if that is higher, and deliver nothing above it.
+  - When the stamp would be the last checkpoint X of epoch E, an answer of
+    `GetEpoch`, `GetProtocolConfig`, `SimulateTransaction` or `VerifySignature`
+    is stamped with the next checkpoint, the first of epoch E + 1, with
+    `x-sui-epoch` E + 1 and the timestamps of X. The change-epoch transaction
+    in X has already moved live state to epoch E + 1, and these answers can
+    report it as the current epoch or check a zkLogin signature's `max_epoch`
+    against it. A client that raises its floor to that stamp has every
     request held or refused, like any floor a node has not reached, until a
     node has executed that checkpoint, which during the epoch change no
     replica may have done yet.
-  - An answer that does not read live state is stamped with the checkpoint it
-    reads, also when that is the last checkpoint X of epoch E, with
-    `x-sui-epoch` E. Data at X can already describe epoch E + 1: the
-    change-epoch transaction in X moves the system state to E + 1, and X's
-    summary names the next committee and protocol version. That protocol
-    version is in force from checkpoint X + 1 on, so a request for it by
-    version needs a floor of X + 1.
+  - Every other answer at X is stamped X, with `x-sui-epoch` E. Data at X can
+    already describe epoch E + 1: the change-epoch transaction in X moves the
+    system state to E + 1, and X's summary names the next committee and
+    protocol version. That protocol version is in force from checkpoint X + 1
+    on, so a request for it by version needs a floor of X + 1.
   - A fullnode that runs as a consensus observer executes transactions before
-    any checkpoint certifies them, so no checkpoint bounds its live state: it
-    refuses reads of live state with `UNIMPLEMENTED` / `NOT_SERVED_HERE`
-    (`uncertified_live_state`), and answers them without
-    `x-sui-checkpoint-height` to a request that sends
+    any checkpoint certifies them, so no checkpoint bounds its state: it
+    refuses every unary or batch request that carries `x-sui-min-checkpoint`
+    with `UNIMPLEMENTED` / `NOT_SERVED_HERE` (`uncertified_live_state`), and
+    answers it without `x-sui-checkpoint-height` when the request sends
     `x-sui-finality-level: executed`. Those answers are not monotonic: a later
     read on another replica can return older data. On such a node,
-    `SimulateTransaction` is answered without a stamp. Keep consensus
-    observers out of a pool that serves requests carrying
-    `x-sui-min-checkpoint`.
+    `SimulateTransaction` is answered without a stamp, and listing streams are
+    stamped as on any fullnode. Keep consensus observers out of a pool that
+    serves requests carrying `x-sui-min-checkpoint`.
   - Display is rendered with the newest template, and the newest objects the
-    template loads, when each item is rendered. A unary or batch answer that
-    renders Display reads live state (see above). A listing stream keeps the
-    stamp it sent before its items, so its Display can be newer than its
-    stamp and can change mid-stream, and a template edited after the stamp
-    can briefly render older on another replica. A template edit between
-    pages shows up from the next page on, and within a stream from a later
-    item on.
-  - Every other answer is stamped with the height its request was admitted
-    at, or the checkpoint it read if that is higher.
+    template loads, when each item is rendered, in unary answers, in each page
+    and in each item of a stream alike. No stamp bounds Display content: a
+    template edited after the stamp can show in the answer, and can still
+    render older on another replica. A template edit between pages shows up
+    from the next page on, and within a stream from a later item on.
 - kv-rpc stamps the height it served each request at. With `enable-objects-v2`
   on, every read of a request that sends `x-sui-min-checkpoint` is bounded by
   it. With it off, latest and

@@ -323,11 +323,8 @@ enum ErrorReason {
   //     within the server's retained checkpoint range for state reads, but
   //     this replica cannot serve it yet, for example while refilling after a
   //     restart.
-  //   - "pruning_race" (fullnode): pruning passed data the read needed: an
-  //     indexed object version could not be loaded during a
-  //     checkpoint-pinned read, or, for a request carrying
-  //     `x-sui-min-checkpoint`, pruning passed the checkpoint the request was
-  //     admitted at. A retry is admitted at a later checkpoint.
+  //   - "pruning_race" (fullnode): an indexed object version could not be
+  //     loaded during a checkpoint-pinned read.
   //
   //   More causes may be added.
   NOT_READY = 9;
