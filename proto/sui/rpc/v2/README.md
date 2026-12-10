@@ -273,8 +273,10 @@ number.
     `NameService`, `GetCoinInfo`, the current epoch and protocol config, a
     protocol config by version when the node cannot tell the version in force
     at the height the request was admitted at, `GetPackage` without
-    `at_checkpoint`, `GetDatatype`, `GetFunction`, `SimulateTransaction` and
-    `VerifySignature`.
+    `at_checkpoint`, `GetDatatype`, `GetFunction`, `SimulateTransaction`, and
+    `VerifySignature` when it checks address aliases or a signature that can
+    contain zkLogin. A plain signature check reads no state and is stamped with
+    the height its request was admitted at.
   - When that checkpoint is the last of epoch E, live state can already be in
     epoch E + 1, so the answer is stamped with the next checkpoint, the first
     of epoch E + 1, with `x-sui-epoch` E + 1 and the timestamps of the last
@@ -300,14 +302,19 @@ number.
     observers out of a pool that serves requests carrying
     `x-sui-min-checkpoint`.
   - Display reads each object as of one checkpoint between the floor and the
-    stamp, or its newest version when the answer reads live state. A fullnode
-    that prunes object history renders Display at its newest version, rather
-    than as of the stamp, once pruning has passed the stamp. An answer stamped
-    as of a checkpoint reads each object once, up to 16 MiB of objects, and
-    renders it at that version throughout; an answer that reads live state
-    reads objects again for each render. When an object cannot be read for
-    another reason, its Display carries `errors`, and the request still
-    succeeds.
+    stamp, or its newest version when the answer reads live state. An answer
+    stamped as of a checkpoint reads each object once, up to 16 MiB of
+    objects, and renders it at that version throughout; an answer that reads
+    live state reads objects again for each render. When an object cannot be
+    read for another reason, its Display carries `errors`, and the request
+    still succeeds.
+  - A fullnode that prunes object history can no longer read an object edited
+    after the stamp as of the stamp once pruning has passed it, and renders
+    Display at the object's newest version instead. A unary or batch answer
+    that does so is stamped like a read of live state. A listing stream has
+    already sent its stamp, so a Display edited after the stream opened can
+    render newer than the stream's stamp, and a later read elsewhere may show
+    the older template.
   - Every other answer is stamped with the height its request was admitted
     at, or the checkpoint it read if that is higher.
 - kv-rpc stamps the height it served each request at. With `enable-objects-v2`
