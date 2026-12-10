@@ -161,7 +161,9 @@ number.
   `x-sui-epoch` is the epoch of checkpoint H, and the timestamps are those of
   checkpoint H, except on an answer that read live state at the end of an
   epoch (see "What each server stamps"). Other responses are not answers: don't
-  raise the floor from them. A listing stream carries its stamp in its response
+  raise the floor from them, and don't treat data in their error details (such
+  as the balances in `SimulateTransaction`'s `INSUFFICIENT_GAS_BALANCE`) as
+  bounded by any stamp. A listing stream carries its stamp in its response
   headers, before its first item, and the stamp bounds every item the stream
   delivers, except Display content on a fullnode (see "What each server
   stamps"): raise the floor from those headers whatever status the stream ends
