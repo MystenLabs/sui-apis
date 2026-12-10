@@ -266,6 +266,13 @@ number.
     request held or refused, like any floor a node has not reached, until a
     node has executed that checkpoint, which during the epoch change no
     replica may have done yet.
+  - An answer that does not read live state is stamped with the checkpoint it
+    reads, also when that is the last checkpoint X of epoch E, with
+    `x-sui-epoch` E. Data at X can already describe epoch E + 1: the
+    change-epoch transaction in X moves the system state to E + 1, and X's
+    summary names the next committee and protocol version. That protocol
+    version is in force from checkpoint X + 1 on, so a request for it by
+    version needs a floor of X + 1.
   - A fullnode that runs as a consensus observer executes transactions before
     any checkpoint certifies them, so no checkpoint bounds its live state: it
     refuses reads of live state with `UNIMPLEMENTED` / `NOT_SERVED_HERE`
