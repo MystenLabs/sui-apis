@@ -314,7 +314,9 @@ number.
     between items: an item always renders whole, and once the reads reach that
     size, the stream ends after the item if more remain, with `UNAVAILABLE` /
     `NOT_READY` (`display_cache_full`). Resume from the last item's cursor;
-    every stream sends at least one item.
+    every stream sends at least one item. Display is rendered with the
+    template current when each page or stream is fetched. A template edit
+    between pages shows up from the next page on.
   - Every other answer is stamped with the height its request was admitted
     at, or the checkpoint it read if that is higher.
 - kv-rpc stamps the height it served each request at. With `enable-objects-v2`
