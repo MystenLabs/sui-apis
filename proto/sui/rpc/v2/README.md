@@ -112,12 +112,15 @@ following HTTP headers in responses where possible:
 - `x-sui-checkpoint-height`: A checkpoint height. On an answer to a request
   that carries `x-sui-min-checkpoint`, from a server that stamps answers, it is
   the checkpoint the answer is bounded by (see
-  [Monotonic reads](#monotonic-reads)). A response to such a request that is
-  not an answer (a refusal or a subscription), or that the server cannot
-  bound, carries none of `x-sui-checkpoint-height`, `x-sui-epoch` and the
-  timestamps. On any other response, including `ExecuteTransaction` and methods
-  outside the RPC services, it is informational: the server's current
-  checkpoint height.
+  [Monotonic reads](#monotonic-reads)). What other responses carry depends on
+  the server. A fullnode sends none of `x-sui-checkpoint-height`, `x-sui-epoch`
+  and the timestamps on a response to such a request that is not an answer (a
+  refusal or a subscription) or that it cannot bound; on every other response,
+  including `ExecuteTransaction` and methods outside the RPC services, the
+  height is informational: the server's current checkpoint height. kv-rpc
+  sends the height it served the request at on every response its handlers
+  return, errors included. Raise the floor only from answers, whatever headers
+  other responses carry.
 - `x-sui-lowest-available-checkpoint`: Lowest available checkpoint for which
   transaction and checkpoint data can be requested. Specifically this is the
   lowest checkpoint for which the following data can be requested: checkpoints,
@@ -204,11 +207,20 @@ number.
 
 ### Refusals
 - `UNAVAILABLE` with a `sui.io` `ErrorInfo`: this replica cannot answer at your
-  floor yet. With `ABOVE_LATEST_AVAILABLE` and `bound` "min_checkpoint", the
-  server has not caught up with data you have already seen; with `NOT_READY`,
-  it cannot serve the read now but will. Retry the same request with backoff
-  until your deadline. Any replica will do. Don't lower or drop the floor to get
-  an answer sooner: that answer could be older than what you have seen.
+  floor yet. Don't lower or drop the floor to get an answer sooner: that answer
+  could be older than what you have seen.
+  - With `ABOVE_LATEST_AVAILABLE` and `bound` "min_checkpoint", the server has
+    not caught up with data you have already seen. Retry the same request with
+    backoff until your deadline. Any replica will do.
+  - With `NOT_READY`, the replica cannot serve the read now but will. Retry with
+    backoff, preferably on another replica: some causes, such as a restore
+    that is still backfilling, last a long time on one replica.
+- Give each attempt a deadline longer than the server's wait (up to
+  `monotonic-read-wait-timeout-ms`, 500 ms by default, on a fullnode). The
+  fullnode does not shorten its wait to fit the deadline, so an attempt whose
+  deadline ends during the wait gets `DEADLINE_EXCEEDED` rather than the
+  refusal. `DEADLINE_EXCEEDED` on a request that carries the floor is safe to
+  retry with the same floor.
 - A request can be refused at a floor for a while by another method than the
   one the floor came from, and on a fullnode by the same method. Each server
   answers each method at the height of the data that method reads: on a
@@ -290,10 +302,12 @@ number.
   - Display reads each object as of one checkpoint between the floor and the
     stamp, or its newest version when the answer reads live state. A fullnode
     that prunes object history renders Display at its newest version, rather
-    than as of the stamp, once pruning has passed the stamp; within one
-    response, each object is rendered at one version. When an object cannot be
-    read for another reason, its Display carries `errors`, and the request
-    still succeeds.
+    than as of the stamp, once pruning has passed the stamp. An answer stamped
+    as of a checkpoint reads each object once, up to 16 MiB of objects, and
+    renders it at that version throughout; an answer that reads live state
+    reads objects again for each render. When an object cannot be read for
+    another reason, its Display carries `errors`, and the request still
+    succeeds.
   - Every other answer is stamped with the height its request was admitted
     at, or the checkpoint it read if that is higher.
 - kv-rpc stamps the height it served each request at. With `enable-objects-v2`
