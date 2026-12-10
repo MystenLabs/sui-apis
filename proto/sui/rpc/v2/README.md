@@ -312,12 +312,13 @@ number.
     read for another reason, its Display carries `errors`, and the request
     still succeeds.
   - A fullnode that can no longer read an object as of the stamp, because
-    pruning has passed the stamp or because it keeps only each object's newest
-    version, renders Display at the object's newest version instead when the
-    object was edited after the stamp. A unary or batch answer that does so is
-    stamped like a read of live state. A listing stream has already sent its
-    stamp, so it can render a Display edited after the stream's stamp, and a
-    later read elsewhere may show the older template.
+    pruning has passed the stamp, because it keeps only each object's newest
+    version, or because it runs without rpc indexes, renders Display at the
+    object's newest version instead when the object was edited after the
+    stamp. A unary or batch answer that does so is stamped like a read of live
+    state. A listing stream has already sent its stamp, so it can render a
+    Display edited after the stream's stamp, and a later read elsewhere may
+    show the older template.
   - Every other answer is stamped with the height its request was admitted
     at, or the checkpoint it read if that is higher.
 - kv-rpc stamps the height it served each request at. With `enable-objects-v2`
