@@ -328,10 +328,10 @@ enum ErrorReason {
   //     checkpoint-pinned read, or, for a request carrying
   //     `x-sui-min-checkpoint`, pruning passed the checkpoint the request was
   //     admitted at. A retry is admitted at a later checkpoint.
-  //   - "display_cache_full" (fullnode): a listing stream's Display renders
-  //     needed more objects than one stream keeps. The stream ends after the
-  //     items it sent; resume from the last item's cursor, at once and on any
-  //     replica.
+  //   - "display_cache_full" (fullnode): a listing stream's Display reads
+  //     reached the size one stream keeps. The stream ends after the item that
+  //     reached it, which it sent whole; resume from the last item's cursor, at
+  //     once and on any replica.
   //
   //   More causes may be added.
   NOT_READY = 9;

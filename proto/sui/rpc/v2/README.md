@@ -310,9 +310,11 @@ number.
     answer that renders Display reads live state (see above). A listing stream
     keeps the stamp it sent before its items, so its Display can be newer than
     its stamp, and a template edited after the stamp can briefly render older
-    on another replica. A stream keeps up to 16 MiB of Display reads; one whose
-    renders need more ends after the items it sent with `UNAVAILABLE` /
-    `NOT_READY` (`display_cache_full`): resume from the last item's cursor.
+    on another replica. A stream keeps up to 16 MiB of Display reads, checked
+    between items: an item always renders whole, and once the reads reach that
+    size, the stream ends after the item if more remain, with `UNAVAILABLE` /
+    `NOT_READY` (`display_cache_full`). Resume from the last item's cursor;
+    every stream sends at least one item.
   - Every other answer is stamped with the height its request was admitted
     at, or the checkpoint it read if that is higher.
 - kv-rpc stamps the height it served each request at. With `enable-objects-v2`
