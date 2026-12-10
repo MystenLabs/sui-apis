@@ -114,13 +114,14 @@ following HTTP headers in responses where possible:
   the checkpoint the answer is bounded by (see
   [Monotonic reads](#monotonic-reads)). What other responses carry depends on
   the server. A fullnode sends none of `x-sui-checkpoint-height`, `x-sui-epoch`
-  and the timestamps on a response to such a request that is not an answer (a
-  refusal or a subscription) or that it cannot bound; on every other response,
-  including `ExecuteTransaction` and methods outside the RPC services, the
-  height is informational: the server's current checkpoint height. kv-rpc
-  sends the height it served the request at on every response its handlers
-  return, errors included. Raise the floor only from answers, whatever headers
-  other responses carry.
+  and the timestamps on a response to such a request, for a method that honors
+  the floor, that is not an answer (a refusal or a subscription) or that it
+  cannot bound; on every other response, including every `ExecuteTransaction`
+  response and methods outside the RPC services, the height is informational:
+  the server's current checkpoint height. `ExecuteTransaction` responses are
+  never answers. kv-rpc sends the height it served the request at on every
+  response its handlers return, errors included. Raise the floor only from
+  answers, whatever headers other responses carry.
 - `x-sui-lowest-available-checkpoint`: Lowest available checkpoint for which
   transaction and checkpoint data can be requested. Specifically this is the
   lowest checkpoint for which the following data can be requested: checkpoints,
@@ -162,8 +163,9 @@ number.
   epoch (see "What each server stamps"). Other responses are not answers: don't
   raise the floor from them. A listing stream carries its stamp in its response
   headers, before its first item, and the stamp bounds every item the stream
-  delivers: raise the floor from those headers whatever status the stream ends
-  with.
+  delivers, except Display content on a fullnode that no longer holds an
+  object's history at the stamp (see "What each server stamps"): raise the
+  floor from those headers whatever status the stream ends with.
 
 ### Using the headers
 - Send `x-sui-min-checkpoint` on every request, including the first (a floor of
@@ -178,8 +180,9 @@ number.
   stamps send no `x-sui-checkpoint-height`.
   Validators (`enable-validator-rpc`), sui-fork and Simulacrum ignore
   `x-sui-min-checkpoint`, and their `x-sui-checkpoint-height` is always
-  informational. An endpoint that routes any request to an older release or
-  to one of these servers gives no monotonic-read guarantee.
+  informational. An endpoint that routes any request to an older release, to
+  one of these servers, to a kv-rpc fleet with `enable-objects-v2` off, or to a
+  fullnode that runs as a consensus observer gives no monotonic-read guarantee.
 - After every answer, raise the floor to the maximum of the floor and
   `x-sui-checkpoint-height`, including on `NOT_FOUND`. An answer without the
   header leaves the floor as it is. This works as generic middleware.
@@ -308,13 +311,13 @@ number.
     live state reads objects again for each render. When an object cannot be
     read for another reason, its Display carries `errors`, and the request
     still succeeds.
-  - A fullnode that prunes object history can no longer read an object edited
-    after the stamp as of the stamp once pruning has passed it, and renders
-    Display at the object's newest version instead. A unary or batch answer
-    that does so is stamped like a read of live state. A listing stream has
-    already sent its stamp, so a Display edited after the stream opened can
-    render newer than the stream's stamp, and a later read elsewhere may show
-    the older template.
+  - A fullnode that can no longer read an object as of the stamp, because
+    pruning has passed the stamp or because it keeps only each object's newest
+    version, renders Display at the object's newest version instead when the
+    object was edited after the stamp. A unary or batch answer that does so is
+    stamped like a read of live state. A listing stream has already sent its
+    stamp, so it can render a Display edited after the stream's stamp, and a
+    later read elsewhere may show the older template.
   - Every other answer is stamped with the height its request was admitted
     at, or the checkpoint it read if that is higher.
 - kv-rpc stamps the height it served each request at. With `enable-objects-v2`
