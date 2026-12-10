@@ -112,8 +112,12 @@ following HTTP headers in responses where possible:
 - `x-sui-checkpoint-height`: A checkpoint height. On an answer to a request
   that carries `x-sui-min-checkpoint`, from a server that stamps answers, it is
   the checkpoint the answer is bounded by (see
-  [Monotonic reads](#monotonic-reads)), except on `ExecuteTransaction`;
-  otherwise it is informational: the server's current checkpoint height.
+  [Monotonic reads](#monotonic-reads)). A response to such a request that is
+  not an answer (a refusal or a subscription), or that the server cannot
+  bound, carries none of `x-sui-checkpoint-height`, `x-sui-epoch` and the
+  timestamps. On any other response, including `ExecuteTransaction` and methods
+  outside the RPC services, it is informational: the server's current
+  checkpoint height.
 - `x-sui-lowest-available-checkpoint`: Lowest available checkpoint for which
   transaction and checkpoint data can be requested. Specifically this is the
   lowest checkpoint for which the following data can be requested: checkpoints,
@@ -124,9 +128,9 @@ following HTTP headers in responses where possible:
 - `x-sui-epoch`: The epoch of the checkpoint in `x-sui-checkpoint-height`.
 - `x-sui-timestamp-ms`: The timestamp of the checkpoint in
   `x-sui-checkpoint-height`, represented as number of milliseconds from the
-  Unix epoch.
-- `x-sui-timestamp`: The timestamp of the checkpoint in
-  `x-sui-checkpoint-height`, encoded in the
+  Unix epoch, except on an answer that read live state at an epoch's last
+  checkpoint (see [Monotonic reads](#monotonic-reads)).
+- `x-sui-timestamp`: The same timestamp, encoded in the
   [RFC 3339](https://www.ietf.org/rfc/rfc3339.txt) format.
 
 ## Monotonic reads
@@ -283,10 +287,10 @@ number.
     `SimulateTransaction` is answered without a stamp. Keep consensus
     observers out of a pool that serves requests carrying
     `x-sui-min-checkpoint`.
-  - Display is rendered from object versions at or below the stamped
-    checkpoint and at or above the floor, or at the newest versions when the
-    answer reads live state. When no such version can be read, the object's
-    Display carries `errors`, and the request still succeeds.
+  - Display reads each object as of one checkpoint between the floor and the
+    stamp, or its newest version when the answer reads live state. When the
+    object cannot be read that way, its Display carries `errors`, and the
+    request still succeeds.
   - Every other answer is stamped with the height its request was admitted
     at, or the checkpoint it read if that is higher.
 - kv-rpc stamps the height it served each request at. With `enable-objects-v2`
