@@ -139,11 +139,16 @@ never returns data older than data the client has already seen.
   `ExecuteTransaction` ignores the floor: it never waits or refuses for it.
 - `x-sui-checkpoint-height` (response): on an answer to a request that carries
   `x-sui-min-checkpoint`, the checkpoint H the answer is bounded by. The answer
-  reflects every checkpoint up to the floor and contains nothing newer than H.
-  `OK` and `NOT_FOUND` are answers, and so is `RESOURCE_EXHAUSTED` from
-  `NameService` (an expired name). `x-sui-epoch` and the timestamps are those of
-  checkpoint H. Other responses are not answers: don't raise the floor from
-  them.
+  reflects every checkpoint up to the floor and contains nothing newer than H,
+  except that a request that names a checkpoint (`at_checkpoint`, or a
+  `StateService` page token or cursor) is answered as of that checkpoint, even
+  one below the floor. `OK` and `NOT_FOUND` are answers, and so is
+  `RESOURCE_EXHAUSTED` from `NameService` (an expired name). `x-sui-epoch` and
+  the timestamps are those of checkpoint H, except at the end of an epoch (see
+  "What each server stamps"). Other responses are not answers: don't raise the
+  floor from them. A listing stream carries its stamp in its response headers,
+  before its first item, and the stamp bounds every item the stream delivers:
+  raise the floor from those headers whatever status the stream ends with.
 
 ### Using the headers
 - Send `x-sui-min-checkpoint` on every request, including the first (a floor of
@@ -151,12 +156,14 @@ never returns data older than data the client has already seen.
   header: a response to a request without it can hold data above its
   `x-sui-checkpoint-height`, so a floor raised from that height can read older
   data later.
-- Every server behind the endpoint must honor the floor. Validators
-  (`enable-validator-rpc`), sui-fork and Simulacrum ignore
-  `x-sui-min-checkpoint`: their `x-sui-checkpoint-height` is always
-  informational, and nothing in the response tells it apart from a stamp. An
-  endpoint that routes any request to one of them gives no monotonic-read
-  guarantee.
+- Every server behind the endpoint must honor the floor and stamp its answers.
+  Fullnode and kv-rpc releases that honor the floor but predate
+  `x-sui-checkpoint-height` stamps send that header as information only, with
+  the same name, so nothing in the response tells it apart from a stamp.
+  Validators (`enable-validator-rpc`), sui-fork and Simulacrum ignore
+  `x-sui-min-checkpoint`, and their `x-sui-checkpoint-height` is always
+  informational. An endpoint that routes any request to one of these servers
+  gives no monotonic-read guarantee.
 - After every answer, raise the floor to the maximum of the floor and
   `x-sui-checkpoint-height`, including on `NOT_FOUND`. An answer without the
   header leaves the floor as it is. This works as generic middleware.
@@ -167,7 +174,9 @@ never returns data older than data the client has already seen.
   header cannot bound an open-ended stream. Raise the floor from each frame
   instead: `SubscribeCheckpointsResponse.cursor` on checkpoint streams;
   `Watermark.cursor_position.checkpoint` on transaction and event frames that
-  carry an item, and `Watermark.checkpoint` on progress-only frames.
+  carry an item, and `Watermark.checkpoint` on progress-only frames. A frame's
+  checkpoint bounds its transactions and events but not the Display content
+  rendered on its objects, which is rendered at the newest versions.
 - Execution carries no read-your-writes promise. An `ExecuteTransaction`
   response can come before the transaction is in any checkpoint, so its
   `x-sui-checkpoint-height` is informational even on a request that carries
@@ -214,10 +223,13 @@ never returns data older than data the client has already seen.
   above it. Listing streams (`ListCheckpoints`, `ListTransactions`,
   `ListEvents`, `ListObjectVersions`) fix their height when the stream opens
   and end there. `ListPackageVersions` pages are each admitted on their own and
-  hold nothing above their stamp; a page requested with `page_token` reads live
-  state. `StateService` listings and balances are stamped with the later of the
-  admitted height and the checkpoint of the index snapshot they read, or, on a
-  node that keeps no snapshots, like reads of live state. Reads of live state
+  hold nothing above their stamp. A request that sets `package_id` and none of
+  `options`, `start_version`, `end_version`, `start_checkpoint` and
+  `end_checkpoint` pages by page token, as on servers that predate cursor
+  paging, and reads live state. `StateService` listings and balances are
+  stamped with the later of the admitted height and the checkpoint of the index
+  snapshot they read, or, on a node that keeps no snapshots, like reads of live
+  state. Reads of live state
   (latest object reads and `max_version` object reads without `at_checkpoint`,
   `NameService`, `GetCoinInfo`, the current epoch and protocol config, a
   protocol config by version when the node cannot tell the version in force in
@@ -236,11 +248,13 @@ never returns data older than data the client has already seen.
   `NOT_SERVED_HERE` (`uncertified_live_state`), and answers them without
   `x-sui-checkpoint-height` to a request that sends
   `x-sui-finality-level: executed`. Those answers are not monotonic: a later
-  read on another replica can return older data. `SimulateTransaction` is
-  answered without a stamp. Display is rendered as of the stamped checkpoint,
-  or at the newest versions when the answer reads live state.
-- kv-rpc stamps the height it served each request at. With
-  `enable-object-at-checkpoint` on, every read of a request that sends
-  `x-sui-min-checkpoint` is bounded by it. With it off, latest and
+  read on another replica can return older data. On such a node,
+  `SimulateTransaction` is answered without a stamp. Display is rendered as of
+  the stamped checkpoint, or at the newest versions when the answer reads live
+  state. Every other answer is stamped with the height its request was admitted
+  at, or the checkpoint it read if that is higher.
+- kv-rpc stamps the height it served each request at. With `enable-objects-v2`
+  on, every read of a request that sends `x-sui-min-checkpoint` is bounded by
+  it. With it off, latest and
   exact-version object reads are not bounded by the stamp, so object reads on
   that fleet are not monotonic.
