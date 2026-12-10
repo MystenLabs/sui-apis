@@ -109,14 +109,14 @@ following HTTP headers in responses where possible:
 
 - `x-sui-chain-id`: Chain Id of the current chain
 - `x-sui-chain`: Human-readable name of the current chain
-- `x-sui-checkpoint-height`: A checkpoint height. On an answer to a request
-  that carries `x-sui-min-checkpoint`, from a server that stamps answers, it is
-  the checkpoint the answer is bounded by (see
-  [Monotonic reads](#monotonic-reads)). What other responses carry depends on
-  the server. A fullnode sends none of `x-sui-checkpoint-height`, `x-sui-epoch`
-  and the timestamps on a response to such a request, for a method that honors
-  the floor, that is not an answer (a refusal or a subscription) or that it
-  cannot bound; on every other response, including every `ExecuteTransaction`
+- `x-sui-checkpoint-height`: A checkpoint height. On an answer from a server
+  that stamps answers, it is the checkpoint the answer is bounded by (see
+  [Monotonic reads](#monotonic-reads)). A fullnode stamps the answer to every
+  request for a method that honors the floor, with or without
+  `x-sui-min-checkpoint`. It sends none of `x-sui-checkpoint-height`,
+  `x-sui-epoch` and the timestamps on a response, for such a method, that is
+  not an answer (a refusal, an error or a subscription) or that it cannot
+  bound; on every other response, including every `ExecuteTransaction`
   response and methods outside the RPC services, the height is informational:
   the server's current checkpoint height. `ExecuteTransaction` responses are
   never answers. kv-rpc sends the height it served the request at on every
@@ -151,10 +151,10 @@ number.
   its floor, as a decimal number. The server answers only once it can serve the
   method at that checkpoint or above, and otherwise refuses the request.
   `ExecuteTransaction` ignores the floor: it never waits or refuses for it.
-- `x-sui-checkpoint-height` (response): on an answer to a request that carries
-  `x-sui-min-checkpoint`, the checkpoint H the answer is bounded by. The answer
-  reflects every checkpoint up to the floor and contains nothing newer than H,
-  except that a request that names a checkpoint (`at_checkpoint`, or a
+- `x-sui-checkpoint-height` (response): on an answer, the checkpoint H the
+  answer is bounded by. The answer contains nothing newer than H and, when the
+  request carries `x-sui-min-checkpoint`, reflects every checkpoint up to the
+  floor, except that a request that names a checkpoint (`at_checkpoint`, or a
   `StateService` page token or cursor pinned to a checkpoint) is answered as of
   that checkpoint, even one below the floor. `OK` and `NOT_FOUND` are answers,
   and so is `RESOURCE_EXHAUSTED` from `NameService` (an expired name).
@@ -172,9 +172,10 @@ number.
 ### Using the headers
 - Send `x-sui-min-checkpoint` on every request, including the first (a floor of
   `0` counts). A client gets the guarantee only if every request carries the
-  header: a response to a request without it can hold data above its
-  `x-sui-checkpoint-height`, so a floor raised from that height can read older
-  data later.
+  header: a request without it is answered at whatever checkpoint the replica
+  has reached, which can be older than data you have already seen, and older
+  releases send an `x-sui-checkpoint-height` on it that does not bound the
+  answer.
 - Every server behind the endpoint must honor the floor and stamp its answers.
   Fullnode releases that honor the floor but predate `x-sui-checkpoint-height`
   stamps send that header as information only, with the same name, so nothing
@@ -193,8 +194,9 @@ number.
   failover. A reset gives up the guarantee across the change: the new fleet
   can answer with data older than what you have seen.
 - Subscriptions (`SubscriptionService`) carry no stamp: a header cannot bound
-  an open-ended stream. A subscription opened without `x-sui-min-checkpoint`
-  carries the informational `x-sui-checkpoint-height`. Raise the floor from
+  an open-ended stream. A fullnode sends no `x-sui-checkpoint-height` on a
+  subscription; older releases send an informational one when the request does
+  not carry `x-sui-min-checkpoint`. Raise the floor from
   each frame instead: `SubscribeCheckpointsResponse.cursor` on checkpoint
   streams; `Watermark.cursor_position.checkpoint` on transaction and event
   frames that carry an item, and `Watermark.checkpoint` on progress-only
@@ -237,8 +239,12 @@ number.
   from `GetObject` followed by `ListEvents` while the events are indexed only
   to 20 gets `UNAVAILABLE` / `ABOVE_LATEST_AVAILABLE`: kv-rpc waits first, and
   a fullnode refuses at once when the gap is above its
-  `monotonic-read-max-lag-checkpoints` (3 by default) and otherwise waits up
-  to `monotonic-read-wait-timeout-ms` (500 by default) before it refuses.
+  `monotonic-read-max-lag-checkpoints` (3 by default) plus the checkpoints it
+  has started executing and not finished, and otherwise waits up to
+  `monotonic-read-wait-timeout-ms` (500 by default) before it refuses. A floor
+  raised from a fullnode's own stamp is therefore held, not refused at once,
+  on that fullnode unless its indexes trail its execution by more than the
+  maximum lag.
   Retrying the same request is the fix. On kv-rpc every replica reads the same
   watermarks, so it is the wait that helps, not another replica.
 - `OUT_OF_RANGE`: read the `ErrorReason`. `BELOW_EARLIEST_AVAILABLE` means this
@@ -290,10 +296,11 @@ number.
     with `UNIMPLEMENTED` / `NOT_SERVED_HERE` (`uncertified_live_state`), and
     answers it without `x-sui-checkpoint-height` when the request sends
     `x-sui-finality-level: executed`. Those answers are not monotonic: a later
-    read on another replica can return older data. On such a node,
-    `SimulateTransaction` is answered without a stamp, and listing streams are
-    stamped as on any fullnode. Keep consensus observers out of a pool that
-    serves requests carrying `x-sui-min-checkpoint`.
+    read on another replica can return older data. It answers unary requests
+    without `x-sui-min-checkpoint` without `x-sui-checkpoint-height`. On such a
+    node, `SimulateTransaction` is answered without a stamp, and listing
+    streams are stamped as on any fullnode. Keep consensus observers out of a
+    pool that serves requests carrying `x-sui-min-checkpoint`.
   - Display is rendered with the newest template, and the newest objects the
     template loads, when each item is rendered, in unary answers, in each page
     and in each item of a stream alike. No stamp bounds Display content: a
