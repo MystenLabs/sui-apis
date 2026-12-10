@@ -288,9 +288,12 @@ number.
     observers out of a pool that serves requests carrying
     `x-sui-min-checkpoint`.
   - Display reads each object as of one checkpoint between the floor and the
-    stamp, or its newest version when the answer reads live state. When the
-    object cannot be read that way, its Display carries `errors`, and the
-    request still succeeds.
+    stamp, or its newest version when the answer reads live state. A fullnode
+    that prunes object history renders Display at its newest version, rather
+    than as of the stamp, once pruning has passed the stamp; within one
+    response, each object is rendered at one version. When an object cannot be
+    read for another reason, its Display carries `errors`, and the request
+    still succeeds.
   - Every other answer is stamped with the height its request was admitted
     at, or the checkpoint it read if that is higher.
 - kv-rpc stamps the height it served each request at. With `enable-objects-v2`
