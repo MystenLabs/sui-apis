@@ -305,18 +305,14 @@ number.
     `SimulateTransaction` is answered without a stamp. Keep consensus
     observers out of a pool that serves requests carrying
     `x-sui-min-checkpoint`.
-  - Display renders each object at its newest version, read once per request,
-    so every item of an answer renders it the same way. A unary or batch
-    answer that renders Display reads live state (see above). A listing stream
-    keeps the stamp it sent before its items, so its Display can be newer than
-    its stamp, and a template edited after the stamp can briefly render older
-    on another replica. A stream keeps up to 16 MiB of Display reads, checked
-    between items: an item always renders whole, and once the reads reach that
-    size, the stream ends after the item if more remain, with `UNAVAILABLE` /
-    `NOT_READY` (`display_cache_full`). Resume from the last item's cursor;
-    every stream sends at least one item. Display is rendered with the
-    template current when each page or stream is fetched. A template edit
-    between pages shows up from the next page on.
+  - Display is rendered with the newest template, and the newest objects the
+    template loads, when each item is rendered. A unary or batch answer that
+    renders Display reads live state (see above). A listing stream keeps the
+    stamp it sent before its items, so its Display can be newer than its
+    stamp and can change mid-stream, and a template edited after the stamp
+    can briefly render older on another replica. A template edit between
+    pages shows up from the next page on, and within a stream from a later
+    item on.
   - Every other answer is stamped with the height its request was admitted
     at, or the checkpoint it read if that is higher.
 - kv-rpc stamps the height it served each request at. With `enable-objects-v2`
