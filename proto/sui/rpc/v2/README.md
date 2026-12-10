@@ -163,9 +163,9 @@ number.
   epoch (see "What each server stamps"). Other responses are not answers: don't
   raise the floor from them. A listing stream carries its stamp in its response
   headers, before its first item, and the stamp bounds every item the stream
-  delivers, except Display content on a fullnode that no longer holds an
-  object's history at the stamp (see "What each server stamps"): raise the
-  floor from those headers whatever status the stream ends with.
+  delivers, except Display content on a fullnode (see "What each server
+  stamps"): raise the floor from those headers whatever status the stream ends
+  with.
 
 ### Using the headers
 - Send `x-sui-min-checkpoint` on every request, including the first (a floor of
@@ -276,10 +276,11 @@ number.
     `NameService`, `GetCoinInfo`, the current epoch and protocol config, a
     protocol config by version when the node cannot tell the version in force
     at the height the request was admitted at, `GetPackage` without
-    `at_checkpoint`, `GetDatatype`, `GetFunction`, `SimulateTransaction`, and
+    `at_checkpoint`, `GetDatatype`, `GetFunction`, `SimulateTransaction`,
     `VerifySignature` when it checks address aliases or a signature that can
-    contain zkLogin. A plain signature check reads no state and is stamped with
-    the height its request was admitted at.
+    contain zkLogin, and every unary or batch answer that renders Display. A
+    plain signature check reads no state and is stamped with the height its
+    request was admitted at.
   - When that checkpoint is the last of epoch E, live state can already be in
     epoch E + 1, so the answer is stamped with the next checkpoint, the first
     of epoch E + 1, with `x-sui-epoch` E + 1 and the timestamps of the last
@@ -304,21 +305,14 @@ number.
     `SimulateTransaction` is answered without a stamp. Keep consensus
     observers out of a pool that serves requests carrying
     `x-sui-min-checkpoint`.
-  - Display reads each object as of one checkpoint between the floor and the
-    stamp, or its newest version when the answer reads live state. An answer
-    stamped as of a checkpoint reads each object once, up to 16 MiB of
-    objects, and renders it at that version throughout; an answer that reads
-    live state reads objects again for each render. When an object cannot be
-    read for another reason, its Display carries `errors`, and the request
-    still succeeds.
-  - A fullnode that can no longer read an object as of the stamp, because
-    pruning has passed the stamp, because it keeps only each object's newest
-    version, or because it runs without rpc indexes, renders Display at the
-    object's newest version instead when the object was edited after the
-    stamp. A unary or batch answer that does so is stamped like a read of live
-    state. A listing stream has already sent its stamp, so it can render a
-    Display edited after the stream's stamp, and a later read elsewhere may
-    show the older template.
+  - Display renders each object at its newest version, read once per request,
+    so every item of an answer renders it the same way. A unary or batch
+    answer that renders Display reads live state (see above). A listing stream
+    keeps the stamp it sent before its items, so its Display can be newer than
+    its stamp, and a template edited after the stamp can briefly render older
+    on another replica. A stream keeps up to 16 MiB of Display reads; one whose
+    renders need more ends after the items it sent with `UNAVAILABLE` /
+    `NOT_READY` (`display_cache_full`): resume from the last item's cursor.
   - Every other answer is stamped with the height its request was admitted
     at, or the checkpoint it read if that is higher.
 - kv-rpc stamps the height it served each request at. With `enable-objects-v2`
