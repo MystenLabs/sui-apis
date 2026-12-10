@@ -115,8 +115,9 @@ following HTTP headers in responses where possible:
   request for a method that honors the floor, with or without
   `x-sui-min-checkpoint`. It sends none of `x-sui-checkpoint-height`,
   `x-sui-epoch` and the timestamps on a response, for such a method, that is
-  not an answer (a refusal, an error or a subscription) or that it cannot
-  bound; on every other response, including every `ExecuteTransaction`
+  not an answer (a refusal or an error) or that it cannot bound, and sends a
+  subscription the epoch and timestamps of its latest checkpoint without a
+  height; on every other response, including every `ExecuteTransaction`
   response and methods outside the RPC services, the height is informational:
   the server's current checkpoint height. `ExecuteTransaction` responses are
   never answers. kv-rpc sends the height it served the request at on every
@@ -195,8 +196,9 @@ number.
   can answer with data older than what you have seen.
 - Subscriptions (`SubscriptionService`) carry no stamp: a header cannot bound
   an open-ended stream. A fullnode sends no `x-sui-checkpoint-height` on a
-  subscription; older releases send an informational one when the request does
-  not carry `x-sui-min-checkpoint`. Raise the floor from
+  subscription, only the epoch and timestamps of its latest checkpoint; older
+  releases send an informational height when the request does not carry
+  `x-sui-min-checkpoint`. Raise the floor from
   each frame instead: `SubscribeCheckpointsResponse.cursor` on checkpoint
   streams; `Watermark.cursor_position.checkpoint` on transaction and event
   frames that carry an item, and `Watermark.checkpoint` on progress-only
