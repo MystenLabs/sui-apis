@@ -109,7 +109,22 @@ following HTTP headers in responses where possible:
 
 - `x-sui-chain-id`: Chain Id of the current chain
 - `x-sui-chain`: Human-readable name of the current chain
-- `x-sui-checkpoint-height`: Current checkpoint height
+- `x-sui-checkpoint-height`: A checkpoint height. On an answer from a server
+  that stamps answers, it is the checkpoint the answer is bounded by (see
+  [Monotonic reads](#monotonic-reads)). A Sui node (fullnode, consensus
+  observer, or validator with `enable-validator-rpc`) stamps every `certified`
+  answer for a method that honors the floor, with or without
+  `x-sui-min-checkpoint`. It sends none of `x-sui-checkpoint-height`,
+  `x-sui-epoch` and the timestamps on a response, for such a method, that is
+  not an answer (a refusal or an error) or that asked for
+  `x-sui-finality-level: executed`, and sends a subscription the epoch and
+  timestamps of its latest checkpoint without a height; on every other
+  response, including every `ExecuteTransaction` response and methods outside
+  the RPC services, the height is informational: the server's current
+  checkpoint height. `ExecuteTransaction` responses are never answers. kv-rpc
+  sends the height it served the request at on every response its handlers
+  return, errors included. Raise the floor only from answers, whatever headers
+  other responses carry.
 - `x-sui-lowest-available-checkpoint`: Lowest available checkpoint for which
   transaction and checkpoint data can be requested. Specifically this is the
   lowest checkpoint for which the following data can be requested: checkpoints,
@@ -117,8 +132,185 @@ following HTTP headers in responses where possible:
 - `x-sui-lowest-available-checkpoint-objects`: Lowest available checkpoint for
   which object data can be requested. Specifically this is the lowest
   checkpoint for which input/output object data will be available.
-- `x-sui-epoch`: Current epoch of the chain.
-- `x-sui-timestamp-ms`: Current timestamp of the chain, represented as number
-  of milliseconds from the Unix epoch.
-- `x-sui-timestamp`: Current timestamp of the chain, encoded in the
+- `x-sui-epoch`: The epoch of the checkpoint in `x-sui-checkpoint-height`.
+- `x-sui-timestamp-ms`: The timestamp of the checkpoint in
+  `x-sui-checkpoint-height`, represented as number of milliseconds from the
+  Unix epoch, except on an answer stamped with the first checkpoint of an
+  epoch (see [Monotonic reads](#monotonic-reads)).
+- `x-sui-timestamp`: The same timestamp, encoded in the
   [RFC 3339](https://www.ietf.org/rfc/rfc3339.txt) format.
+
+## Monotonic reads
+A client behind a load balancer reaches several replicas, which can be at
+different checkpoints. Two headers keep its reads from going backwards: a read
+never returns data older than data the client had already seen when it sent
+the read. Reads in flight at the same time carry the same floor, so their
+answers can arrive in either order. A stamp is an upper bound, so a higher
+stamp does not mean newer data: to tell which answer is newer, compare the
+data's own position, such as an object's `version` or a checkpoint's sequence
+number.
+
+- `x-sui-min-checkpoint` (request): the highest checkpoint the client has seen,
+  its floor, as a decimal number. The server answers only once it can serve the
+  method at that checkpoint or above, and otherwise refuses the request.
+  `ExecuteTransaction` ignores the floor: it never waits or refuses for it.
+- `x-sui-checkpoint-height` (response): on an answer, the checkpoint H the
+  answer is bounded by. The answer contains nothing newer than H and, when the
+  request carries `x-sui-min-checkpoint`, reflects every checkpoint up to the
+  floor, except that a request that names a checkpoint (`at_checkpoint`, or a
+  `StateService` page token or cursor pinned to a checkpoint) is answered as of
+  that checkpoint, even one below the floor. `OK` and `NOT_FOUND` are answers,
+  and so is `RESOURCE_EXHAUSTED` from `NameService` (an expired name).
+  `x-sui-epoch` is the epoch of checkpoint H, and the timestamps are those of
+  checkpoint H, except on an answer stamped with the first checkpoint of an
+  epoch (see "What each server stamps"). Other responses are not answers: don't
+  raise the floor from them, and don't treat data in their error details (such
+  as the balances in `SimulateTransaction`'s `INSUFFICIENT_GAS_BALANCE`) as
+  bounded by any stamp. A listing stream carries its stamp in its response
+  headers, before its first item, and the stamp bounds every item the stream
+  delivers, except Display content on a fullnode (see "What each server
+  stamps"): raise the floor from those headers whatever status the stream ends
+  with.
+
+### Using the headers
+- Send `x-sui-min-checkpoint` on every request, including the first (a floor of
+  `0` counts). A client gets the guarantee only if every request carries the
+  header: a request without it is answered at whatever checkpoint the replica
+  has reached, which can be older than data you have already seen, and older
+  releases send an `x-sui-checkpoint-height` on it that does not bound the
+  answer.
+- Every server behind the endpoint must honor the floor and stamp its answers.
+  Fullnode releases that honor the floor but predate `x-sui-checkpoint-height`
+  stamps send that header as information only, with the same name, so nothing
+  in the response tells it apart from a stamp; kv-rpc releases that predate
+  stamps send no `x-sui-checkpoint-height`.
+  sui-fork and Simulacrum ignore `x-sui-min-checkpoint`, and their
+  `x-sui-checkpoint-height` is always informational. An endpoint that routes
+  any request to an older release, to sui-fork or Simulacrum, or to a kv-rpc
+  fleet with `enable-objects-v2` off gives no monotonic-read guarantee.
+  Fullnodes, consensus observers, and validators (`enable-validator-rpc`) all
+  honor `x-sui-min-checkpoint` and stamp `certified` answers with their
+  committed checkpoint height.
+- After every answer, raise the floor to the maximum of the floor and
+  `x-sui-checkpoint-height`, including on `NOT_FOUND`. An answer without the
+  header leaves the floor as it is. This works as generic middleware.
+- A floor belongs to one endpoint, backed by one fleet with one retention
+  policy. Reset it when the endpoint or the fleet changes, for example on
+  failover. A reset gives up the guarantee across the change: the new fleet
+  can answer with data older than what you have seen.
+- Subscriptions (`SubscriptionService`) carry no stamp: a header cannot bound
+  an open-ended stream. A fullnode sends no `x-sui-checkpoint-height` on a
+  subscription, only the epoch and timestamps of its latest checkpoint; older
+  releases send an informational height when the request does not carry
+  `x-sui-min-checkpoint`. Raise the floor from
+  each frame instead: `SubscribeCheckpointsResponse.cursor` on checkpoint
+  streams; `Watermark.cursor_position.checkpoint` on transaction and event
+  frames that carry an item, and `Watermark.checkpoint` on progress-only
+  frames. A frame's checkpoint bounds its transactions and events but not the
+  Display content rendered on its objects, which is rendered at the newest
+  versions.
+- Execution carries no read-your-writes promise. An `ExecuteTransaction`
+  response can come before the transaction is in any checkpoint, so its
+  `x-sui-checkpoint-height` is informational even on a request that carries
+  `x-sui-min-checkpoint`, and a read sent right after it may not see the
+  transaction's effects. To read your own writes, wait until the transaction
+  is in a checkpoint (for example with the Rust SDK's
+  `execute_transaction_and_wait_for_checkpoint`, whose response carries the
+  checkpoint), then raise the floor to that checkpoint.
+
+### Refusals
+- `UNAVAILABLE` with a `sui.io` `ErrorInfo`: this replica cannot answer at your
+  floor yet. Don't lower or drop the floor to get an answer sooner: that answer
+  could be older than what you have seen.
+  - With `ABOVE_LATEST_AVAILABLE` and `bound` "min_checkpoint", the server has
+    not caught up with data you have already seen. Retry the same request with
+    backoff until your deadline. Any replica will do.
+  - With `NOT_READY`, the replica cannot serve the read now but will. Retry with
+    backoff, preferably on another replica: some causes, such as a restore
+    that is still backfilling, last a long time on one replica.
+- Give each attempt a deadline longer than the server's wait (up to
+  `monotonic-read-wait-timeout-ms`, 500 ms by default, on a fullnode). The
+  fullnode does not shorten its wait to fit the deadline, so an attempt whose
+  deadline ends during the wait gets `DEADLINE_EXCEEDED` rather than the
+  refusal. `DEADLINE_EXCEEDED` on a request that carries the floor is safe to
+  retry with the same floor.
+- A request can be refused at a floor for a while by another method than the
+  one the floor came from, and on a Sui node by the same method. Each server
+  answers each method at the height of the data that method reads: on a Sui
+  node, `certified` unary answers are stamped with the highest checkpoint whose
+  outputs have been committed to storage, which can briefly lead the executed
+  checkpoint watermark that point reads wait for and the indexes that listings,
+  `GetEpoch` and `GetPackage` wait for; on kv-rpc, each method waits for the
+  pipelines it reads, which can trail each other by several checkpoints. For
+  example, a floor of 25 from `GetObject` followed by `ListEvents` while the
+  events are indexed only to 20 gets `UNAVAILABLE` / `ABOVE_LATEST_AVAILABLE`:
+  kv-rpc waits first, and a Sui node refuses at once when the gap exceeds its
+  `monotonic-read-max-lag-checkpoints` (3 by default), and otherwise waits up
+  to `monotonic-read-wait-timeout-ms` (500 by default) before it refuses.
+  Retrying the same request is the fix. On kv-rpc every replica reads the same
+  watermarks, so it is the wait that helps, not another replica.
+- `OUT_OF_RANGE`: read the `ErrorReason`. `BELOW_EARLIEST_AVAILABLE` means this
+  fleet does not retain the data. `VERSION_NOT_RETAINED` means this node keeps
+  only each object's latest version, so ask a server with full object history.
+  `ABOVE_LATEST_AVAILABLE` with `bound` "cursor" can be resent after a delay;
+  with any other `bound` the request named a checkpoint above anything this
+  server can serve, and the application decides whether to wait.
+- `UNIMPLEMENTED` with `NOT_SERVED_HERE`: this node is not set up for the
+  request. Don't retry it against the same node.
+- `INVALID_ARGUMENT`, on a method that honors the floor:
+  `x-sui-min-checkpoint` is not a decimal number, or the request carries it
+  more than once. The error carries no `ErrorInfo`; its message starts with
+  `x-sui-min-checkpoint:`. Set the header on a retry; don't append a second
+  one.
+
+### What each server stamps
+- Sui node (fullnode, consensus observer, or validator with
+  `enable-validator-rpc`):
+  - Every `certified` (default finality) unary or batch answer — including
+    `SimulateTransaction` on fullnodes and consensus observers — reads only
+    checkpoint-committed state and is stamped with the highest checkpoint whose
+    outputs have been committed to storage, read after the answer is assembled.
+    The answer holds nothing above that checkpoint, but it can hold less than
+    the checkpoint: for example, the latest `GetCheckpoint` returns the newest
+    checkpoint the node has finished executing, which can briefly lag the
+    committed stamp. A checkpoint, transaction or object version the node has
+    not finished executing is `NOT_FOUND`; a read at a floor raised to the
+    stamp waits for it.
+  - Listing streams (`ListCheckpoints`, `ListTransactions`, `ListEvents`,
+    `ListObjectVersions`, `ListObjects`) at `certified` finality are stamped
+    with the highest checkpoint their indexes had committed when the stream was
+    set up, or the floor if that is higher, and deliver nothing above it.
+  - Requests that send `x-sui-finality-level: executed` read live state
+    (including uncommitted execution outputs) and carry no
+    `x-sui-checkpoint-height` stamp. Those answers are not monotonic: a later
+    read on another replica can return older data. Sending an unknown or
+    repeated `x-sui-finality-level` header returns `INVALID_ARGUMENT`.
+    Validator subscriptions stream locally built checkpoints and transactions
+    before certification, so they require `x-sui-finality-level: executed`
+    (refused with `UNIMPLEMENTED` / `NOT_SERVED_HERE` (`uncertified_live_state`)
+    otherwise) and honor `x-sui-min-checkpoint` at `executed` finality.
+  - When the stamp would be the last checkpoint X of epoch E, an answer of
+    `GetEpoch`, `GetProtocolConfig`, `SimulateTransaction` or `VerifySignature`
+    is stamped with the next checkpoint, the first of epoch E + 1, with
+    `x-sui-epoch` E + 1 and the timestamps of X. The change-epoch transaction
+    in X has already committed system state in epoch E + 1, and these answers
+    can report it as the current epoch or check a zkLogin signature's
+    `max_epoch` against it. A client that raises its floor to that stamp has
+    every request held or refused, like any floor a node has not reached, until
+    a node has executed that checkpoint, which during the epoch change no
+    replica may have done yet.
+  - Every other answer at X is stamped X, with `x-sui-epoch` E. Data at X can
+    already describe epoch E + 1: the change-epoch transaction in X commits the
+    system state in E + 1, and X's summary names the next committee and
+    protocol version. That protocol version is in force from checkpoint X + 1
+    on, so a request for it by version needs a floor of X + 1.
+  - On a `certified` unary or batch answer, Display is rendered from committed
+    state, so the stamp bounds both the object and its Display template. On
+    listings and subscriptions, Display is rendered with the newest committed
+    template when each item is rendered, so a template edit between pages or
+    mid-stream can appear from a later item on.
+- kv-rpc stamps the height it served each request at. With `enable-objects-v2`
+  on, every read of a request that sends `x-sui-min-checkpoint` is bounded by
+  it. With it off, latest and
+  exact-version object reads are not bounded by the stamp, so object reads on
+  that fleet are not monotonic.

@@ -145,8 +145,10 @@ enum ErrorReason {
   // client's floor. A server that does not reach the floor in time, or is
   // too far below it to wait, returns this with `UNAVAILABLE` (not
   // `OUT_OF_RANGE`) and `bound` "min_checkpoint". The fullnode and kv-rpc
-  // both send it. The client saw that checkpoint on another replica, so it
-  // may resend the request at once, preferably to another replica.
+  // both send it. The client saw a stamp at or above that checkpoint, which
+  // other replicas may not have reached yet either (a fullnode can stamp an
+  // answer with a checkpoint it is still executing), so resend the request
+  // with backoff until the deadline; any replica will do.
   //
   // Example of an ErrorInfo for a descending query's `before` cursor at
   // checkpoint 1205, sent to a server whose latest indexed checkpoint is 1199:
