@@ -5,7 +5,6 @@ syntax = "proto3";
 
 package sui.rpc.v2;
 
-import "google/protobuf/empty.proto";
 import "sui/rpc/v2/bcs.proto";
 import "sui/rpc/v2/jwk.proto";
 import "sui/rpc/v2/signature_scheme.proto";
@@ -62,6 +61,22 @@ message ZkLoginPublicIdentifier {
   optional string address_seed = 2;
 }
 
+// Versioned public key equivalent for zkLogin authenticators, starting with V2.
+message VersionedZkLoginPublicIdentifier {
+  oneof identifier {
+    ZkLoginPublicIdentifierV2 v2 = 1;
+  }
+}
+
+// Public key equivalent for zkLogin V2 authenticators.
+message ZkLoginPublicIdentifierV2 {
+  optional string iss = 1;
+  // The 32-byte SHA-256 address seed.
+  optional bytes address_seed_sha256 = 2;
+  // Second-signature mode committed to by the V2 address.
+  optional ZkLoginSecondSignature.Kind second_signature_kind = 3;
+}
+
 // Set of valid public keys for multisig committee members.
 message MultisigMemberPublicKey {
   // The signature scheme of this public key.
@@ -73,6 +88,9 @@ message MultisigMemberPublicKey {
 
   // A zklogin public identifier if scheme is zklogin.
   optional ZkLoginPublicIdentifier zklogin = 3;
+
+  // A versioned zkLogin public identifier if scheme is `VERSIONED_ZKLOGIN`.
+  optional VersionedZkLoginPublicIdentifier versioned_zklogin = 4;
 }
 
 // A member in a multisig committee.
@@ -126,6 +144,9 @@ message MultisigMemberSignature {
 
   // The passkey authenticator if scheme is `PASSKEY`.
   optional PasskeyAuthenticator passkey = 4;
+
+  // The versioned zkLogin authenticator if scheme is `VERSIONED_ZKLOGIN`.
+  optional VersionedZkLoginAuthenticator versioned_zklogin = 6;
 }
 
 // A zklogin authenticator.
@@ -152,23 +173,34 @@ message VersionedZkLoginAuthenticator {
 
 // V2 zkLogin proof, user signature, and optional enclave signatures.
 message ZkLoginWithEnclave {
+  // Proof and inputs required to perform V2 proof verification.
   optional ZkLoginInputsV2 inputs = 1;
+  // Maximum epoch for which the proof is valid.
   optional uint64 max_epoch = 2;
+  // User signature with the public key attested to by the provided proof.
   optional SimpleSignature user_signature = 3;
+  // Second signature mode and optional enclave signatures.
   optional ZkLoginSecondSignature second_signature = 4;
+
+  // The public identifier (similar to a public key) for this zkLogin V2 authenticator.
+  optional ZkLoginPublicIdentifierV2 public_identifier = 5;
+  // The id of the JWK used to authorize this zkLogin V2 authenticator.
+  optional JwkId jwk_id = 6;
 }
 
 // Second signature mode committed to by the V2 address.
 message ZkLoginSecondSignature {
-  oneof signature {
-    google.protobuf.Empty none = 1;
-    ZkLoginEnclaveSignatures enclave = 2;
+  enum Kind {
+    KIND_UNKNOWN = 0;
+    NONE = 1;
+    ENCLAVE = 2;
   }
-}
 
-// Signatures from registered enclave session keys.
-message ZkLoginEnclaveSignatures {
-  repeated SimpleSignature signatures = 1;
+  // Second-signature mode committed to by the V2 address.
+  optional Kind kind = 1;
+
+  // Signatures from registered enclave session keys when `kind` is `ENCLAVE`.
+  repeated SimpleSignature signatures = 2;
 }
 
 // A zklogin groth16 proof and the required inputs to perform proof verification.
