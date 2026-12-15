@@ -171,7 +171,7 @@ message VersionedZkLoginAuthenticator {
   }
 }
 
-// V2 zkLogin proof, user signature, and optional enclave signatures.
+// V2 zkLogin proof, user signature, and optional enclave signature.
 message ZkLoginWithEnclave {
   // Proof and inputs required to perform V2 proof verification.
   optional ZkLoginInputsV2 inputs = 1;
@@ -179,7 +179,7 @@ message ZkLoginWithEnclave {
   optional uint64 max_epoch = 2;
   // User signature with the public key attested to by the provided proof.
   optional SimpleSignature user_signature = 3;
-  // Second signature mode and optional enclave signatures.
+  // Second signature mode and optional enclave signature.
   optional ZkLoginSecondSignature second_signature = 4;
 
   // The public identifier (similar to a public key) for this zkLogin V2 authenticator.
@@ -199,8 +199,10 @@ message ZkLoginSecondSignature {
   // Second-signature mode committed to by the V2 address.
   optional Kind kind = 1;
 
-  // Signatures from registered enclave session keys when `kind` is `ENCLAVE`.
-  repeated SimpleSignature signatures = 2;
+  // Guardian registry slot when `kind` is `ENCLAVE`.
+  optional uint32 key_index = 2;
+  // Raw signature over the guardian statement.
+  optional bytes sig = 3;
 }
 
 // A zklogin groth16 proof and the required inputs to perform proof verification.
