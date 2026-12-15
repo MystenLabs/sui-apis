@@ -5,6 +5,7 @@ syntax = "proto3";
 
 package sui.rpc.v2;
 
+import "google/protobuf/empty.proto";
 import "sui/rpc/v2/bcs.proto";
 import "sui/rpc/v2/jwk.proto";
 import "sui/rpc/v2/signature_scheme.proto";
@@ -36,6 +37,9 @@ message UserSignature {
 
     // The passkey authenticator if scheme is `PASSKEY`.
     PasskeyAuthenticator passkey = 6;
+
+    // Versioned zkLogin authenticator, starting with V2.
+    VersionedZkLoginAuthenticator versioned_zklogin = 8;
   }
 }
 
@@ -139,6 +143,34 @@ message ZkLoginAuthenticator {
   optional JwkId jwk_id = 5;
 }
 
+// A versioned zkLogin authenticator. V1 keeps its existing wire format.
+message VersionedZkLoginAuthenticator {
+  oneof authenticator {
+    ZkLoginWithEnclave v2 = 1;
+  }
+}
+
+// V2 zkLogin proof, user signature, and optional enclave signatures.
+message ZkLoginWithEnclave {
+  optional ZkLoginInputsV2 inputs = 1;
+  optional uint64 max_epoch = 2;
+  optional SimpleSignature user_signature = 3;
+  optional ZkLoginSecondSignature second_signature = 4;
+}
+
+// Second signature mode committed to by the V2 address.
+message ZkLoginSecondSignature {
+  oneof signature {
+    google.protobuf.Empty none = 1;
+    ZkLoginEnclaveSignatures enclave = 2;
+  }
+}
+
+// Signatures from registered enclave session keys.
+message ZkLoginEnclaveSignatures {
+  repeated SimpleSignature signatures = 1;
+}
+
 // A zklogin groth16 proof and the required inputs to perform proof verification.
 message ZkLoginInputs {
   optional ZkLoginProof proof_points = 1;
@@ -146,6 +178,18 @@ message ZkLoginInputs {
   optional string header_base64 = 3;
   // base10 encoded Bn254FieldElement
   optional string address_seed = 4;
+}
+
+// zkLogin V2 proof inputs returned by the V2 prover.
+message ZkLoginInputsV2 {
+  // A 128-byte compressed BN254 Groth16 proof.
+  optional bytes compressed_proof = 1;
+  // The ASCII extended issuer claim, including its trailing comma or brace.
+  optional string ext_iss_ascii = 2;
+  // The decoded JWT header JSON text.
+  optional string header_json = 3;
+  // The 32-byte SHA-256 address seed.
+  optional bytes address_seed_sha256 = 4;
 }
 
 // A zklogin groth16 proof.
