@@ -193,16 +193,29 @@ message ZkLoginSecondSignature {
   enum Kind {
     KIND_UNKNOWN = 0;
     NONE = 1;
-    ENCLAVE = 2;
+    ENOKI_ENCLAVE = 2;
   }
 
   // Second-signature mode committed to by the V2 address.
   optional Kind kind = 1;
 
-  // Guardian registry slot when `kind` is `ENCLAVE`.
-  optional uint32 key_index = 2;
-  // Raw signature over the guardian statement.
-  optional bytes sig = 3;
+  // Enclave signature when `kind` is `ENOKI_ENCLAVE`.
+  optional ZkLoginEnclaveSignature enclave_signature = 2;
+}
+
+// Enclave second signature for a zkLogin V2 authenticator.
+message ZkLoginEnclaveSignature {
+  oneof signature {
+    ZkLoginEnclaveIndexedP384 indexed_p384 = 1;
+  }
+}
+
+// ECDSA P-384 enclave signature referencing a key slot in the guardian registry.
+message ZkLoginEnclaveIndexedP384 {
+  // Slot in the on-chain guardian registry.
+  optional uint32 key_index = 1;
+  // 96-byte raw ECDSA P-384 signature (r || s) over the guardian statement.
+  optional bytes signature = 2;
 }
 
 // A zklogin groth16 proof and the required inputs to perform proof verification.
