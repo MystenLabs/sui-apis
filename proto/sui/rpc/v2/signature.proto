@@ -189,6 +189,11 @@ message ZkLoginWithEnclave {
 }
 
 // Second signature mode committed to by the V2 address.
+//
+// `kind` and `enclave_signature` must agree:
+// - When `kind` is `NONE`, `enclave_signature` must be unset.
+// - When `kind` is `ENOKI_ENCLAVE`, `enclave_signature` must be set.
+// Mismatched combinations (or `KIND_UNKNOWN`) are rejected.
 message ZkLoginSecondSignature {
   enum Kind {
     KIND_UNKNOWN = 0;
@@ -199,7 +204,8 @@ message ZkLoginSecondSignature {
   // Second-signature mode committed to by the V2 address.
   optional Kind kind = 1;
 
-  // Enclave signature when `kind` is `ENOKI_ENCLAVE`.
+  // Enclave signature. Must be set when `kind` is `ENOKI_ENCLAVE` and unset when
+  // `kind` is `NONE`; mismatches are rejected.
   optional ZkLoginEnclaveSignature enclave_signature = 2;
 }
 
@@ -212,7 +218,7 @@ message ZkLoginEnclaveSignature {
 
 // ECDSA P-384 enclave signature referencing a key slot in the guardian registry.
 message ZkLoginEnclaveIndexedP384 {
-  // Slot in the on-chain guardian registry.
+  // Slot in the on-chain guardian registry. Valid range is 0-255 (uint8).
   optional uint32 key_index = 1;
   // 96-byte raw ECDSA P-384 signature (r || s) over the guardian statement.
   optional bytes signature = 2;
