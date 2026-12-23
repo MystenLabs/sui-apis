@@ -389,6 +389,10 @@ message ListObjectVersionsResponse {
 
   // Set exactly once, on the final frame of a successful stream.
   optional QueryEnd end = 3;
+
+  // The checkpoint that includes the transaction that wrote the version.
+  // Set on every frame that sets `object`, and unset on all other frames.
+  optional uint64 checkpoint = 5;
 }
 
 // A version at which an object was deleted or wrapped, listed by
