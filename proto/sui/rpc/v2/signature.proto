@@ -173,10 +173,9 @@ message VersionedZkLoginAuthenticator {
 
 // V2 zkLogin proof, user signature, and optional enclave signature.
 message ZkLoginWithEnclave {
-  // Proof and inputs required to perform V2 proof verification.
-  optional ZkLoginInputsV2 inputs = 1;
-  // Maximum epoch for which the proof is valid.
-  optional uint64 max_epoch = 2;
+  reserved 1, 2;
+  reserved "inputs", "max_epoch";
+
   // User signature with the public key attested to by the provided proof.
   optional SimpleSignature user_signature = 3;
   // Second signature mode and optional enclave signature.
@@ -186,6 +185,9 @@ message ZkLoginWithEnclave {
   optional ZkLoginPublicIdentifierV2 public_identifier = 5;
   // The id of the JWK used to authorize this zkLogin V2 authenticator.
   optional JwkId jwk_id = 6;
+
+  // Unmodified BCS bytes of the prover's versioned ZKP bundle, including max_epoch.
+  optional bytes zkp_bundle_bcs = 7;
 }
 
 // Second signature mode committed to by the V2 address.
@@ -213,6 +215,7 @@ message ZkLoginSecondSignature {
 message ZkLoginEnclaveSignature {
   oneof signature {
     ZkLoginEnclaveIndexedP384 indexed_p384 = 1;
+    ZkLoginEnclaveIndexedMlDsa65 indexed_ml_dsa65 = 2;
   }
 }
 
@@ -224,6 +227,14 @@ message ZkLoginEnclaveIndexedP384 {
   optional bytes signature = 2;
 }
 
+// ML-DSA-65 enclave signature referencing a key slot in the guardian registry.
+message ZkLoginEnclaveIndexedMlDsa65 {
+  // Slot in the on-chain guardian registry. Valid range is 0-255 (uint8).
+  optional uint32 key_index = 1;
+  // 3309-byte raw ML-DSA-65 signature over the guardian statement.
+  optional bytes signature = 2;
+}
+
 // A zklogin groth16 proof and the required inputs to perform proof verification.
 message ZkLoginInputs {
   optional ZkLoginProof proof_points = 1;
@@ -231,18 +242,6 @@ message ZkLoginInputs {
   optional string header_base64 = 3;
   // base10 encoded Bn254FieldElement
   optional string address_seed = 4;
-}
-
-// zkLogin V2 proof inputs returned by the V2 prover.
-message ZkLoginInputsV2 {
-  // A 128-byte compressed BN254 Groth16 proof.
-  optional bytes compressed_proof = 1;
-  // The ASCII extended issuer claim, including its trailing comma or brace.
-  optional string ext_iss_ascii = 2;
-  // The decoded JWT header JSON text.
-  optional string header_json = 3;
-  // The 32-byte SHA-256 address seed.
-  optional bytes address_seed_sha256 = 4;
 }
 
 // A zklogin groth16 proof.

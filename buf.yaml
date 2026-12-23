@@ -28,11 +28,6 @@ modules:
 breaking:
   use:
     - WIRE_JSON
-  # Reclaim the zkLogin scheme flag 0x08 reserved by #66. Remove this
-  # exception once main includes VERSIONED_ZKLOGIN.
-  ignore_only:
-    RESERVED_ENUM_NO_DELETE:
-      - proto/sui/rpc/v2/signature_scheme.proto
   # Ignore alpha packages
   # ignore:
   #   - proto/sui/v2alpha
